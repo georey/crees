@@ -3,6 +3,14 @@
     Clientes
 @stop
 @section('content')
+@if (empty($cliente->distrito_id))
+<div class="alert alert-warning alert-dismissible">
+	<button type="button" class="close" data-dismiss="alert" aria-hidden="true">&times;</button>
+	<i class="icon fa fa-warning"></i>
+	El cliente no tiene distrito registrado. Actualice su información antes de generar un préstamo para poder emitir correctamente sus documentos fiscales.
+	<a href="{{ url('clientes/' . $cliente->id . '/edit') }}" class="alert-link">Completar información del cliente</a>
+</div>
+@endif
 <form id="create" method="POST" action="{{action('principal\clienteController@prestamoSave')}}" autocomplete="off" class="form-horizontal form-with-validation">
 <input type="hidden" name="_token" value="{{ csrf_token() }}">
 <div class="box-body">

@@ -222,7 +222,7 @@ class clienteController extends Controller
         $prestamo->gastos()->sync($gastos);
 
         $prestamos_liquidados = isset($input['prestamos']) ? $input['prestamos'] : array();
-        $pagoCreado = null;
+        $pagosCreados = [];
         foreach ($prestamos_liquidados as $prestamo_liquidado) {
             $pl_info = explode('-', $prestamo_liquidado);
             $prestamo->prestamos_liquidados()->attach($pl_info[0], array("monto" => $pl_info[1]));
@@ -242,12 +242,18 @@ class clienteController extends Controller
                 "saldo" => 0,
                 "fecha" => $input['fecha'],
                 "cobrador_id" => array_key_exists('cobrador_id', $input) ? $input['cobrador_id'] : null,
+                // La liquidación se cubre con el nuevo desembolso: para el DTE es contado.
+                "condicion_operacion" => 1,
+                "codigo_forma_pago" => '01',
+                "referencia_pago" => null,
+                "plazo_pago" => null,
+                "periodo_pago" => null,
                 "capital_pendiente" => 0,
                 "interes_pendiente" => 0,
                 "interes_mora_pendiente" => 0,
                 "multa_pendiente" => 0
             ];
-            $pagoCreado = $pl->pagos()->create($pago);
+            $pagosCreados[] = $pl->pagos()->create($pago);
         }
 
         $gastos = $prestamo->getDescuento($prestamos_liquidados);
@@ -257,9 +263,9 @@ class clienteController extends Controller
         $prestamo->save();
         
         // Generar factura siempre que haya gastos o pago creado
-        if($pagoCreado){
+        if(count($pagosCreados) > 0){
             // Si hay pago creado (liquidación), incluir todos los conceptos
-            $this->generarFacturaMH($pagoCreado, $prestamo);
+            $this->generarFacturaMH($pagosCreados, $prestamo);
         } else {
             // Si es préstamo nuevo sin liquidación, solo incluir gastos
             $this->generarFacturaSoloGastos($prestamo);
@@ -422,7 +428,7 @@ class clienteController extends Controller
         return view('principal.cliente.cumpleaneros')->with($data);
     }
 
-    function generarFacturaMH($pago, $prestamo){
+    function generarFacturaMH(array $pagos, $prestamo){
         $descripciones = [];
         $cantidades = [];
         $unidades = [];
@@ -432,37 +438,27 @@ class clienteController extends Controller
         $no_suj = [];
         $exenta = [];
         
-        if($pago->interes>0){
-            $descripciones[] = "Interes";
-            $cantidades[] = 1;
-            $unidades[] = 99;
-            $precios[] = $pago->interes;
-            $tipo[] = 1;
-            $descuento[] = null;
-            $no_suj[] = 0.00;
-            $exenta[] = 0.00;
-        }
+        foreach ($pagos as $pago) {
+            $codigoPrestamo = $pago->prestamo ? $pago->prestamo->codigo : $pago->prestamo_id;
+            $conceptos = [
+                'Interes' => $pago->interes,
+                'Mora' => $pago->mora,
+                'Multa' => $pago->multa
+            ];
 
-        if($pago->mora>0){
-            $descripciones[] = "Mora";
-            $cantidades[] = 1;
-            $unidades[] = 99;
-            $precios[] = $pago->mora;
-            $tipo[] = 1;
-            $descuento[] = null;
-            $no_suj[] = 0.00;
-            $exenta[] = 0.00;
-        }
-
-        if($pago->multa>0){
-            $descripciones[] = "Multa";
-            $cantidades[] = 1;
-            $unidades[] = 99;
-            $precios[] = $pago->multa;
-            $tipo[] = 1;
-            $descuento[] = null;
-            $no_suj[] = 0.00;
-            $exenta[] = 0.00;
+            foreach ($conceptos as $descripcion => $monto) {
+                if ($monto <= 0) {
+                    continue;
+                }
+                $descripciones[] = $descripcion . ' préstamo ' . $codigoPrestamo;
+                $cantidades[] = 1;
+                $unidades[] = 99;
+                $precios[] = $monto;
+                $tipo[] = 1;
+                $descuento[] = null;
+                $no_suj[] = 0.00;
+                $exenta[] = 0.00;
+            }
         }
 
         // Obtener los gastos directamente del préstamo y sumar sus montos
@@ -492,11 +488,13 @@ class clienteController extends Controller
         
         \Log::info('Items generados para factura: ' . json_encode(['descripciones' => $descripciones, 'precios' => $precios]));
         
-        $factura = $this->mhService->generarFactura($pago->prestamo->cliente,$descripciones,$cantidades,$precios,$tipo,$unidades,$descuento,$no_suj,$exenta);
+        $factura = $this->mhService->generarFactura($prestamo->cliente,$descripciones,$cantidades,$precios,$tipo,$unidades,$descuento,$no_suj,$exenta);
         
         // Asignar pago_id a la factura
         if ($factura) {
-            $factura->pago_id = $pago->id;
+            // La tabla sólo permite una referencia; conserva el último pago incluido.
+            $ultimoPago = end($pagos);
+            $factura->pago_id = $ultimoPago->id;
             $factura->save();
         }
         
@@ -533,7 +531,14 @@ class clienteController extends Controller
             $exenta[] = 0.00;
             
             \Log::info('Generando factura solo gastos para cliente: ' . $prestamo->cliente->nombreCompleto());
-            return $this->mhService->generarFactura($prestamo->cliente,$descripciones,$cantidades,$precios,$tipo,$unidades,$descuento,$no_suj,$exenta);
+            $cliente = $prestamo->cliente;
+            // Los gastos de un préstamo nuevo se cobran al momento del desembolso.
+            $cliente->condicion_operacion = 1;
+            $cliente->codigo_forma_pago = '01';
+            $cliente->referencia_pago = null;
+            $cliente->plazo_pago = null;
+            $cliente->periodo_pago = null;
+            return $this->mhService->generarFactura($cliente,$descripciones,$cantidades,$precios,$tipo,$unidades,$descuento,$no_suj,$exenta);
         }
         
         return null;
