@@ -21,9 +21,10 @@ function Calculadora() {
 			departamentoStr = $("#prestamo_id option:selected").attr('data-departamento');
 			distrito = $("#prestamo_id option:selected").attr('data-distrito');
 			cliente = $("#prestamo_id option:selected").attr('data-cliente');
-			diasHastaVencimiento = parseInt($("#prestamo_id option:selected").attr('data-dias-hasta-vencimiento'), 10);
+			indiceConversion = parseFloat($("#prestamo_id option:selected").attr('data-indice_conversion'));
+			diasPlazoLinea = indiceConversion > 0 ? parseInt(365 / indiceConversion, 10) : 0;
 			self.calculateMissingData(cliente,departamentoStr,correo,distrito)
-			self.establecerPlazoCredito(diasHastaVencimiento);
+			self.establecerPlazoCredito(diasPlazoLinea);
 			
 			cuotaTotal = parseFloat(cuota) + parseFloat(multa) + parseFloat(mora) + parseFloat(capital_pendiente)  + parseFloat(interes) + parseFloat(mora_pendiente)
 parseFloat(multa_pendiente);
@@ -43,7 +44,7 @@ parseFloat(multa_pendiente);
 		});
 	}
 
-	self.diasHastaVencimiento = 0;
+	self.diasPlazoLinea = 0;
 
 	self.actualizarCamposPagoDte = (establecerPlazoPorDefecto) => {
 		var esCredito = $('#condicion_operacion').val() === '2';
@@ -67,17 +68,17 @@ parseFloat(multa_pendiente);
 		}
 
 		periodoPago.prop('disabled', false);
-		if (!periodoPago.val() && self.diasHastaVencimiento > 0) {
-			periodoPago.val(self.diasHastaVencimiento);
+		if (!periodoPago.val() && self.diasPlazoLinea > 0) {
+			periodoPago.val(self.diasPlazoLinea);
 		}
 	}
 
-	self.establecerPlazoCredito = (diasHastaVencimiento) => {
-		self.diasHastaVencimiento = diasHastaVencimiento > 0 ? diasHastaVencimiento : 0;
-		if (self.diasHastaVencimiento === 0) {
+	self.establecerPlazoCredito = (diasPlazoLinea) => {
+		self.diasPlazoLinea = diasPlazoLinea > 0 ? diasPlazoLinea : 0;
+		if (self.diasPlazoLinea === 0) {
 			$('#periodo_pago').val('');
 		} else if ($('#condicion_operacion').val() === '2' && $('#plazo_pago').val() === '01') {
-			$('#periodo_pago').val(self.diasHastaVencimiento);
+			$('#periodo_pago').val(self.diasPlazoLinea);
 		}
 		self.actualizarCamposPagoDte(false);
 	}
