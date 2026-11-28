@@ -9,7 +9,7 @@ class factura extends Model
     public $table = "mh_factura";
     protected $dates = ['created_at', 'updated_at'];
     public $fillable = [
-        "cliente_id", "estado", "numero_control", "codigo_generacion", "json","sello_recepcion","respuesta_mh","respuesta_anulacion","tipo_dte", "version_dte", "version_anulacion"
+        "cliente_id", "estado", "numero_control", "codigo_generacion", "json","sello_recepcion","respuesta_mh","mh_response","respuesta_anulacion","tipo_dte", "version_dte", "version_anulacion"
     ];
     protected $casts = [];
     public static $rules = [];

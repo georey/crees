@@ -244,17 +244,32 @@ class mhService
             Log::info('Respuesta de recepción DTE: ' . $responseBody);
 
             $respuesta = json_decode($responseBody, true);
+            if (is_array($respuesta) && isset($respuesta['estado']) && in_array(strtoupper($respuesta['estado']), ['RECHAZADO', 'RECHAZADA'], true)) {
+                return ['mh_error' => true, 'response' => $responseBody];
+            }
 
             return $respuesta;
         } catch (RequestException $e) {
             if ($e->hasResponse()) {
                 $body = (string) $e->getResponse()->getBody();
                 file_put_contents(storage_path('logs/response_error' . $now->format('YmdHis') . '.log'), $body);
+                return ['mh_error' => true, 'response' => $body];
             } else {
                 Log::error('Error al enviar Json' . $e->getMessage());
+                return ['mh_error' => true, 'response' => $e->getMessage()];
             }
-            return false;
+        } catch (\Exception $e) {
+            Log::error('Error al enviar Json: ' . $e->getMessage());
+            return ['mh_error' => true, 'response' => $e->getMessage()];
         }
+    }
+
+    /** Guarda la respuesta de error para poder consultarla desde el listado de facturas. */
+    private function guardarRespuestaError($mhFactura, array $respuesta)
+    {
+        $mhFactura->estado = estadoFactura::RECHAZADA;
+        $mhFactura->mh_response = isset($respuesta['response']) ? $respuesta['response'] : json_encode($respuesta);
+        $mhFactura->save();
     }
 
     function limpiarString($texto)
@@ -719,6 +734,10 @@ class mhService
         $jsonResponse = $this->enviarJson($factura, (int) $secuencia);
         Log::error('finalizando enviar json');
         if (isset($jsonResponse['dry_run']) && $jsonResponse['dry_run']) {
+            return $mh_factura;
+        }
+        if (isset($jsonResponse['mh_error']) && $jsonResponse['mh_error']) {
+            $this->guardarRespuestaError($mh_factura, $jsonResponse);
             return $mh_factura;
         }
         if ($jsonResponse) {
@@ -1265,6 +1284,10 @@ class mhService
         if (isset($jsonResponse['dry_run']) && $jsonResponse['dry_run']) {
             return $mh_factura;
         }
+        if (isset($jsonResponse['mh_error']) && $jsonResponse['mh_error']) {
+            $this->guardarRespuestaError($mh_factura, $jsonResponse);
+            return $mh_factura;
+        }
 
         if ($jsonResponse) {
             $mh_factura->estado = estadoFactura::CERTIFICADA;
@@ -1292,6 +1315,10 @@ class mhService
        
         $jsonResponse = $this->enviarJson(json_decode($mh_factura->json, true), $factura_id);
         if (isset($jsonResponse['dry_run']) && $jsonResponse['dry_run']) {
+            return $mh_factura;
+        }
+        if (isset($jsonResponse['mh_error']) && $jsonResponse['mh_error']) {
+            $this->guardarRespuestaError($mh_factura, $jsonResponse);
             return $mh_factura;
         }
         if ($jsonResponse) {

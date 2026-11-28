@@ -35,6 +35,23 @@
         @include('hacienda.table')
     </div>
     <div class="box-footer"></div>
+
+    <div class="modal fade" id="mh-response-modal" tabindex="-1" role="dialog" aria-labelledby="mh-response-modal-title">
+        <div class="modal-dialog modal-lg" role="document">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <button type="button" class="close" data-dismiss="modal" aria-label="Cerrar"><span aria-hidden="true">&times;</span></button>
+                    <h4 class="modal-title" id="mh-response-modal-title">Respuesta de Hacienda</h4>
+                </div>
+                <div class="modal-body">
+                    <pre id="mh-response-content" style="white-space: pre-wrap; word-break: break-word; margin: 0;"></pre>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-default" data-dismiss="modal">Cerrar</button>
+                </div>
+            </div>
+        </div>
+    </div>
 @endsection
 @section('scripts')
     <script type="text/javascript">
@@ -87,6 +104,10 @@
                             permisos += permiso.replace("permiso_data_id", data).replace('class="btn_permiso', 'class="');
                         }
                     });
+
+                    if (full.mh_response !== null && String(full.mh_response).trim() !== '') {
+                        permisos += '<button type="button" class="btn btn-warning btn-xs btn_mh_response" title="Ver respuesta de error" data-mh-response="' + encodeURIComponent(String(full.mh_response)) + '"><i class="glyphicon glyphicon-warning-sign"></i></button>';
+                    }
                     return permisos;
                 }
             }
@@ -155,10 +176,21 @@
                     // ...otros parámetros si es necesario...
                 });
 
-                // Botón filtrar
-                $('#btn-filtrar').on('click', function() {
-                    table.ajax.reload();
-                });
+            // Botón filtrar
+            $('#btn-filtrar').on('click', function() {
+                table.ajax.reload();
+            });
+
+            $(document).on('click', '.btn_mh_response', function() {
+                var respuesta = decodeURIComponent($(this).attr('data-mh-response'));
+                try {
+                    respuesta = JSON.stringify(JSON.parse(respuesta), null, 2);
+                } catch (error) {
+                    // El firmador puede devolver texto plano; se muestra sin transformarlo.
+                }
+                $('#mh-response-content').text(respuesta);
+                $('#mh-response-modal').modal('show');
+            });
             }
 
             // Al enviar el form de descargar todas, asegurarse que los valores estén actualizados
