@@ -325,9 +325,9 @@ class mhController extends Controller
     public function reenviarFactura($factura_id){
         $factura = factura::findOrFail($factura_id);
         
-        // Solo permitir si está en RECHAZADA
-        if ($factura->estado != estadoFactura::RECHAZADA) {
-            return redirect('hacienda/facturas')->with('error', 'Solo se puede reenviar a hacienda si la factura está rechazada');
+        // Solo permitir si está en RECHAZADA o CREADA
+        if ($factura->estado != estadoFactura::RECHAZADA && $factura->estado != estadoFactura::CREADA) {
+            return redirect('hacienda/facturas')->with('error', 'Solo se puede reenviar a hacienda si la factura está rechazada o creada');
         }
         
         $this->mhService->reenviarFactura($factura_id);
