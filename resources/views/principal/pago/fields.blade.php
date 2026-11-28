@@ -62,15 +62,17 @@
 			         data-cobrador="{{$prestamo->cobrador_id}}" 
 			         data-interes="{{$prestamo->getInteres()}}" 
 			         data-interes-pendiente="{{$prestamo->getInteresesPendientes()}}"
-			         data-fecha="{{$prestamo->getFechaVencimiento()->format('d/m/Y')}}" 
-			         data-dias-transcurridos="{{$prestamo->getDias()}}" 
+				         data-fecha="{{$prestamo->getFechaVencimiento()->format('d/m/Y')}}"
+				         data-dias-hasta-vencimiento="{{ $prestamo->getFechaActualSinHora()->diffInDays($prestamo->getFechaVencimiento(), false) }}"
+				         data-dias-transcurridos="{{$prestamo->getDias()}}"
 			         data-capital-pendiente="{{$prestamo->getCapitalPendiente()}}"
 			         data-proxima-fecha="{{$prestamo->getProximaFecha()}} {{$prestamo->getFechaActualSinHora()}}" 
 			         data-cuotas="{{$prestamo->getNumeroCuotas()}}"
 			         data-cuotas-dia="{{$prestamo->getNumeroCuotas(true)}}"
 					 data-correo="{{$prestamo->cliente->correo}}"
 					 data-cliente="{{$prestamo->cliente->id}}"
-					 data-departamento="{{$prestamo->cliente->departamento_id}}" >
+					 data-departamento="{{$prestamo->cliente->departamento_id}}"
+					 data-distrito="{{$prestamo->cliente->distrito_id}}" >
 			         	{{$prestamo->codigo . " - " . $prestamo->nombre_completo}}
 			         </option>
 			    @endforeach
@@ -115,6 +117,48 @@
 										'validations' => array(['type' => 'required'])
 										))
 		</div>
+		<div class="form-group col-md-4">
+			<label for="condicion_operacion">Condición de operación DTE</label>
+			<select id="condicion_operacion" name="condicion_operacion" class="form-control select2">
+				<option value="1" selected>Contado</option>
+				<option value="2">Crédito</option>
+				<option value="3">Otro</option>
+			</select>
+		</div>
+		<div class="form-group col-md-4">
+			<label for="codigo_forma_pago">Forma de pago</label>
+			<select id="codigo_forma_pago" name="codigo_forma_pago" class="form-control select2">
+				<option value="01" selected>01 - Billetes y monedas</option>
+				<option value="02">02 - Tarjeta Débito</option>
+				<option value="03">03 - Tarjeta Crédito</option>
+				<option value="04">04 - Cheque</option>
+				<option value="05">05 - Transferencia-Depósito Bancario</option>
+				<option value="08">08 - Dinero electrónico</option>
+				<option value="09">09 - Monedero electrónico</option>
+				<option value="11">11 - Bitcoin</option>
+				<option value="12">12 - Otras Criptomonedas</option>
+				<option value="13">13 - Cuentas por pagar del receptor</option>
+				<option value="14">14 - Giro bancario</option>
+				<option value="99">99 - Otros (se debe indicar el medio de pago)</option>
+			</select>
+		</div>
+		<div class="form-group col-md-4">
+			<label for="referencia_pago">Referencia de pago</label>
+			<input id="referencia_pago" name="referencia_pago" class="form-control" maxlength="100">
+		</div>
+		<div class="form-group col-md-6">
+			<label for="plazo_pago">Plazo de pago</label>
+			<select id="plazo_pago" name="plazo_pago" class="form-control select2">
+				<option value="">-- No aplica --</option>
+				<option value="01">01 - Días</option>
+				<option value="02">02 - Meses</option>
+				<option value="03">03 - Años</option>
+			</select>
+		</div>
+		<div class="form-group col-md-6">
+			<label for="periodo_pago">Período de plazo</label>
+			<input id="periodo_pago" name="periodo_pago" type="number" min="1" class="form-control">
+		</div>
 		<div class="form-group col-md-12">
 			<input class="form-control" placeholder="Capital pendiente" id="hdn_capital" name="hdn_capital" type="hidden">
 		</div>
@@ -127,6 +171,6 @@
 	</div>
 </div>
 @section('scripts')
-	<script type="text/javascript" src="{{ asset('scripts/pagos/calculadora.js') }}?3"></script>
+	<script type="text/javascript" src="{{ asset('scripts/pagos/calculadora.js') }}?4"></script>
 	
 @endsection

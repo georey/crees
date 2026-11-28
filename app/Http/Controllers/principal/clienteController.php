@@ -20,6 +20,7 @@ use App\Models\catalogos\municipio;
 use App\Models\catalogos\departamento;
 use App\Models\catalogos\mh_municipio;
 use App\Models\catalogos\mh_departamento;
+use App\Models\catalogos\mh_distrito;
 use App\Http\Controllers\Controller;
 use App\Services\mhService;
 use Illuminate\Http\Request;
@@ -51,12 +52,16 @@ class clienteController extends Controller
         $data['estados_civiles'] = estado_civil::all();
         $data['departamentos'] = mh_departamento::all();
         $data['municipios'] = [];
+        $data['distritos'] = [];
         return view('principal.cliente.create')->with($data);
     }
 
     public function store(CreateclienteRequest $request)
     {
         $input = array_except($request->all(), ['_method', '_token']);
+        if (!$this->distritoPerteneceALocalidad($input)) {
+            return redirect()->back()->withInput()->with('error', 'El distrito seleccionado no corresponde al departamento y municipio del cliente.');
+        }
         $input['fecha_nacimiento'] = Carbon::createFromFormat('d-m-Y', $input['fecha_nacimiento']);
         $input['nombre'] = strtoupper($input['nombre']);
         $input['apellido'] = strtoupper($input['apellido']);
@@ -82,10 +87,27 @@ class clienteController extends Controller
         $data['negocios'] = negocio::where('cliente_id', $id)->get();
         $data['departamentos'] = mh_departamento::all();
 
-        if (isset($data['cliente']->departamento)) {
-            $data['municipios'] = $data['cliente']->departamento->municipios;
+        if ($data['cliente']->departamento_id) {
+            $departamento = mh_departamento::find($data['cliente']->departamento_id);
+            $data['municipios'] = $departamento
+                ? mh_municipio::where('departamento_codigo', $departamento->codigo)->orderBy('nombre')->get()
+                : collect();
         } else {
             $data['municipios'] = collect();
+        }
+        $departamentoCliente = $data['cliente']->departamento_id
+            ? mh_departamento::find($data['cliente']->departamento_id)
+            : null;
+        $municipioCliente = $data['cliente']->municipio_id
+            ? mh_municipio::find($data['cliente']->municipio_id)
+            : null;
+        if ($departamentoCliente && $municipioCliente) {
+            $data['distritos'] = mh_distrito::where('departamento_codigo', $departamentoCliente->codigo)
+                ->where('municipio_codigo', $municipioCliente->codigo)
+                ->orderBy('nombre')
+                ->get();
+        } else {
+            $data['distritos'] = collect();
         }
         
         return view('principal.cliente.edit')->with($data);
@@ -95,11 +117,37 @@ class clienteController extends Controller
     {
         $cliente = cliente::findOrFail($id);
         $input = array_except($request->all(), ['_method', '_token']);
+        if (!$this->distritoPerteneceALocalidad($input)) {
+            return redirect()->back()->withInput()->with('error', 'El distrito seleccionado no corresponde al departamento y municipio del cliente.');
+        }
         $input['fecha_nacimiento'] = Carbon::createFromFormat('d-m-Y', $input['fecha_nacimiento']);
         $output = array_map(function ($item) {
             return empty($item) ? '' : $item; }, $input);
         $cliente = cliente::where('id', $id)->update($output);
         return redirect(route('clientes.index'));
+    }
+
+    private function distritoPerteneceALocalidad(array $input)
+    {
+        if (empty($input['distrito_id'])) {
+            return true;
+        }
+
+        $departamento = !empty($input['departamento_id'])
+            ? mh_departamento::find($input['departamento_id'])
+            : null;
+        $municipio = !empty($input['municipio_id'])
+            ? mh_municipio::find($input['municipio_id'])
+            : null;
+
+        if (!$departamento || !$municipio) {
+            return false;
+        }
+
+        return mh_distrito::where('id', $input['distrito_id'])
+            ->where('departamento_codigo', $departamento->codigo)
+            ->where('municipio_codigo', $municipio->codigo)
+            ->exists();
     }
 
     public function destroy($id)
@@ -272,6 +320,18 @@ class clienteController extends Controller
         }
         
         return Response::json($municipios);
+    }
+
+    public function getMHDistritos(Request $request)
+    {
+        $departamentoCodigo = $request->input('departamento_codigo');
+        $municipioCodigo = $request->input('municipio_codigo');
+        $distritos = mh_distrito::where('departamento_codigo', $departamentoCodigo)
+            ->where('municipio_codigo', $municipioCodigo)
+            ->orderBy('nombre')
+            ->get();
+
+        return Response::json($distritos);
     }
 
     public function verificarDui(Request $request)

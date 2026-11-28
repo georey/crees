@@ -250,7 +250,7 @@
                     </tr>
                     <tr>
                         <td>IVA RETENIDO</td>
-                        <td>{{$json->resumen->ivaRete1}}</td>
+                        <td>{{isset($json->resumen->ivaRete) ? $json->resumen->ivaRete : (isset($json->resumen->ivaRete1) ? $json->resumen->ivaRete1 : '0.00')}}</td>
                     </tr>
                     <tr>
                         <td>MONTO TOTAL DE LA OPERACION</td>

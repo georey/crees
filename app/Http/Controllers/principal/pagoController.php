@@ -52,6 +52,9 @@ class pagoController extends Controller
     {
         $input = array_except($request->all(), ['_method', '_token']);
         $prestamo = prestamo::findOrFail($input['prestamo_id']);
+        if (!$prestamo->cliente || !$prestamo->cliente->distrito_id) {
+            return redirect()->back()->withInput()->with('error', 'Debe registrar el distrito del cliente antes de guardar un pago.');
+        }
         $input['fecha'] = Carbon::createFromFormat('d-m-Y', $input['fecha']);
         $cuota = $input['cuota'];
         $capital_total = $input['hdn_capital'];
@@ -172,7 +175,13 @@ class pagoController extends Controller
             return null;
         }
 
-        $factura = $this->mhService->generarFactura($pago->prestamo->cliente,$descripciones,$cantidades,$precios,$tipo,$unidades,$descuento,$no_suj,$exenta, '01');
+        $cliente = $pago->prestamo->cliente;
+        $cliente->condicion_operacion = $pago->condicion_operacion;
+        $cliente->codigo_forma_pago = $pago->codigo_forma_pago;
+        $cliente->referencia_pago = $pago->referencia_pago;
+        $cliente->plazo_pago = $pago->plazo_pago;
+        $cliente->periodo_pago = $pago->periodo_pago;
+        $factura = $this->mhService->generarFactura($cliente,$descripciones,$cantidades,$precios,$tipo,$unidades,$descuento,$no_suj,$exenta);
         
         // Asignar pago_id a la factura
         if ($factura) {

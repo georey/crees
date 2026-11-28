@@ -33,6 +33,22 @@
 												))
 		</div>
 		<div class="form-group col-md-10">
+			<label for="tipo_documento">Tipo de documento para DTE</label>
+			<select id="tipo_documento" name="tipo_documento" class="form-control select2">
+				<option value="">-- Seleccione cuando aplique --</option>
+				<option value="13" {{ isset($cliente) && $cliente->tipo_documento == '13' ? 'selected' : '' }}>DUI</option>
+				<option value="36" {{ isset($cliente) && $cliente->tipo_documento == '36' ? 'selected' : '' }}>NIT</option>
+			</select>
+		</div>
+		<div class="form-group col-md-10">
+			@include("layouts.form.input_text", array(
+												'label' => 'Número de documento para DTE',
+												'name' => 'num_documento',
+												'value' => isset($cliente) ? $cliente : null,
+												'attributes' => array('maxlength' => 20)
+												))
+		</div>
+		<div class="form-group col-md-10">
 			@include("layouts.form.input_text", array(
 												'label' => 'Apellido',
 												'name' => 'apellido',
@@ -66,10 +82,21 @@
 			<select style="width: 100%;" id="municipio_id" name="municipio_id" class="form-control select2">
 			    <option>-- Seleccione una opcion --</option>
 				@foreach($municipios as $municipio)
-			         <option value = "{{ $municipio->id }}" {{ $municipio->id == (isset($cliente->municipio_id) ? $cliente->municipio_id : '') ? 'selected="selected"': ''}}>
+			         <option value = "{{ $municipio->id }}" data-codigo="{{ $municipio->codigo }}" {{ $municipio->id == (isset($cliente->municipio_id) ? $cliente->municipio_id : '') ? 'selected="selected"': ''}}>
 			                {{$municipio->nombre}}
 			         </option>
 			    @endforeach
+			</select>
+		</div>
+		<div class="form-group col-md-10">
+			<label for="distrito_id">Distrito</label>
+			<select style="width: 100%;" id="distrito_id" name="distrito_id" class="form-control select2">
+				<option value="">-- Seleccione una opción --</option>
+				@foreach($distritos as $distrito)
+					<option value="{{ $distrito->id }}" {{ isset($cliente) && $cliente->distrito_id == $distrito->id ? 'selected' : '' }}>
+						{{ $distrito->nombre }}
+					</option>
+				@endforeach
 			</select>
 		</div>
 		<div class="form-group col-md-10">

@@ -185,12 +185,13 @@ class mhService
     public function enviarJson($json, $secuencia)
     {
         $now = Carbon::now();
-        $client = new \GuzzleHttp\Client();
         try {
-            // 3️⃣ Enviar al servicio de recepción
-            $token = $this->auth();
-            
-            $json_path = storage_path('logs/json/' . $now->format('YmdHis') . '.json');
+            $jsonDirectory = storage_path('logs/json');
+            if (!is_dir($jsonDirectory) && !mkdir($jsonDirectory, 0755, true) && !is_dir($jsonDirectory)) {
+                throw new \Exception('No se pudo crear el directorio para los JSON de Hacienda: ' . $jsonDirectory);
+            }
+
+            $json_path = $jsonDirectory . '/' . $now->format('YmdHis') . '.json';
             $jsonString = json_encode(
                 $json,
                 JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES
@@ -202,11 +203,19 @@ class mhService
 
             file_put_contents($json_path, $jsonString);
 
+            if ($this->esModoPrueba()) {
+                Log::info('MH_DRY_RUN activo: JSON guardado sin autenticar, firmar ni enviar.', ['ruta' => $json_path]);
+
+                return ['dry_run' => true, 'ruta' => $json_path];
+            }
+
+            // 3️⃣ Enviar al servicio de recepción
+            $token = $this->auth();
+            $client = new \GuzzleHttp\Client();
             $jwt = $this->firmarJson($json_path);
 
-            // Version 3 para credito fiscal, version 1 para otros tipos
             $tipoDte = $json['identificacion']['tipoDte'];
-            $wrapperVersion = ($tipoDte == '03') ? 3 : (int) $this->dte['version'];
+            $wrapperVersion = (int) $json['identificacion']['version'];
 
             $body = [
                 "ambiente" => $this->dte['ambiente'],
@@ -266,7 +275,190 @@ class mhService
         return $texto;
     }
 
-    public function generarFactura($cliente, $descripciones, $cantidades, $precios, $tipo, $unidades, $descuento, $no_suj, $exenta)
+    /** Obtiene la versión configurada por tipo sin afectar el comportamiento legado. */
+    private function getDteVersion($tipoDte, $version = null)
+    {
+        if ($version !== null) {
+            return (int) $version;
+        }
+
+        switch ($tipoDte) {
+            case '01': return (int) $this->dte['version_consumidor_final'];
+            case '03': return (int) $this->dte['version_credito_fiscal'];
+            case '14': return (int) $this->dte['version_sujeto_excluido'];
+            default: return (int) $this->dte['version'];
+        }
+    }
+
+    /** Guarda el JSON para revisión y evita firmado/envío cuando MH_DRY_RUN=true. */
+    private function detenerAntesDeFirmarSiEsPrueba($mhFactura, array $documento)
+    {
+        if (!$this->esModoPrueba()) {
+            return false;
+        }
+
+        $directorio = storage_path('logs/json');
+        if (!is_dir($directorio)) {
+            mkdir($directorio, 0755, true);
+        }
+        $ruta = $directorio . '/preview-' . $mhFactura->id . '-' . date('YmdHis') . '.json';
+        file_put_contents($ruta, json_encode($documento, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+        Log::info('MH_DRY_RUN activo: JSON generado sin firmar ni enviar.', ['factura_id' => $mhFactura->id, 'ruta' => $ruta]);
+
+        return true;
+    }
+
+    private function esModoPrueba()
+    {
+        return filter_var($this->dte['dry_run'], FILTER_VALIDATE_BOOLEAN);
+    }
+
+    private function getDireccionDte($cliente)
+    {
+        $esManual = !isset($cliente->id) || $cliente->id === null;
+        $departamento = $esManual ? $cliente->departamento_codigo : $cliente->departamento->codigo;
+        $municipio = $esManual ? $cliente->municipio_codigo : $cliente->municipio->codigo;
+        $distrito = $esManual
+            ? (isset($cliente->distrito_codigo) ? $cliente->distrito_codigo : null)
+            : ($cliente->distrito ? $cliente->distrito->codigo : null);
+
+        if (!$distrito) {
+            throw new Exception('El distrito es obligatorio para emitir DTE con la versión configurada.');
+        }
+
+        return [
+            'departamento' => $departamento,
+            'municipio' => $municipio,
+            'distrito' => $distrito,
+            'complemento' => $this->limpiarString($cliente->direccion)
+        ];
+    }
+
+    private function getEmisorJsonVigente($incluyeNombreComercial = true)
+    {
+        $emisor = [
+            'nit' => $this->dte['nit'],
+            'nrc' => $this->dte['nrc'],
+            'nombre' => $this->dte['nombre'],
+            'codActividad' => $this->dte['cod_actividad_economica'],
+            'descActividad' => $this->dte['actividad_economica'],
+            'direccion' => [
+                'departamento' => $this->dte['departamento'],
+                'municipio' => $this->dte['municipio'],
+                'distrito' => $this->dte['distrito'],
+                'complemento' => $this->dte['direccion']
+            ],
+            'telefono' => $this->dte['telefono'],
+            'correo' => $this->dte['correo'],
+            'codEstable' => 'M001',
+            'codPuntoVenta' => 'P001'
+        ];
+
+        if (empty($emisor['direccion']['distrito'])) {
+            throw new Exception('MH_DISTRITO es obligatorio para emitir DTE con la versión configurada.');
+        }
+        if ($incluyeNombreComercial) {
+            $emisor['nombreComercial'] = $this->dte['nombre_comercial'];
+        }
+
+        return $emisor;
+    }
+
+    private function aplicarDatosPagoDte(array $documento, $cliente)
+    {
+        $condicion = isset($cliente->condicion_operacion) ? (int) $cliente->condicion_operacion : 1;
+        $codigo = isset($cliente->codigo_forma_pago) && $cliente->codigo_forma_pago !== ''
+            ? $cliente->codigo_forma_pago : '01';
+        $esCredito = $condicion === 2;
+        $plazo = $esCredito && !empty($cliente->plazo_pago) ? $cliente->plazo_pago : null;
+        $periodo = $esCredito && !empty($cliente->periodo_pago) ? (int) $cliente->periodo_pago : null;
+
+        $documento['resumen']['condicionOperacion'] = $condicion;
+        $documento['resumen']['pagos'] = [[
+            'codigo' => $codigo,
+            'montoPago' => round((float) $documento['resumen']['totalPagar'], 2),
+            'referencia' => !empty($cliente->referencia_pago) ? $cliente->referencia_pago : null,
+            'plazo' => $plazo,
+            'periodo' => $periodo
+        ]];
+
+        return $documento;
+    }
+
+    /** JSON 01 por versión. El switch concentra exclusivamente la selección de versión. */
+    private function getConsumidorFinalJsonByVersion($version, array $documento, $cliente)
+    {
+        switch ((int) $version) {
+            case 2:
+                $documento['identificacion']['version'] = 2;
+                $documento['emisor'] = $this->getEmisorJsonVigente(true);
+                $documento['receptor']['tipoDocumento'] = $cliente->tipo_documento ?: '13';
+                $documento['receptor']['numDocumento'] = preg_replace('/[^0-9A-Za-z]/', '', $cliente->num_documento ?: $cliente->dui);
+                $documento['receptor']['direccion'] = $this->getDireccionDte($cliente);
+                unset($documento['emisor']['tipoEstablecimiento'], $documento['emisor']['codEstableMH'], $documento['emisor']['codPuntoVentaMH']);
+                $documento['resumen']['ivaRete'] = isset($documento['resumen']['ivaRete1']) ? $documento['resumen']['ivaRete1'] : 0.00;
+                $documento['resumen']['observaciones'] = !empty($cliente->observaciones_dte) ? $cliente->observaciones_dte : null;
+                unset($documento['resumen']['ivaRete1'], $documento['resumen']['reteRenta'], $documento['extension']);
+                return $this->aplicarDatosPagoDte($documento, $cliente);
+            default:
+                return $documento;
+        }
+    }
+
+    /** JSON 03 por versión. */
+    private function getCreditoFiscalJsonByVersion($version, array $documento, $cliente)
+    {
+        switch ((int) $version) {
+            case 4:
+                $documento['identificacion']['version'] = 4;
+                $documento['emisor'] = $this->getEmisorJsonVigente(true);
+                $documento['receptor']['direccion'] = $this->getDireccionDte($cliente);
+                $documento['resumen']['ivaPerci'] = isset($documento['resumen']['ivaPerci1']) ? $documento['resumen']['ivaPerci1'] : 0.00;
+                $documento['resumen']['ivaRete'] = isset($documento['resumen']['ivaRete1']) ? $documento['resumen']['ivaRete1'] : 0.00;
+                $documento['resumen']['observaciones'] = !empty($cliente->observaciones_dte) ? $cliente->observaciones_dte : null;
+                unset($documento['resumen']['ivaPerci1'], $documento['resumen']['ivaRete1'], $documento['resumen']['reteRenta'], $documento['extension']);
+                return $this->aplicarDatosPagoDte($documento, $cliente);
+            default:
+                return $documento;
+        }
+    }
+
+    /** JSON 14 por versión. */
+    private function getSujetoExcluidoJsonByVersion($version, array $documento, $cliente)
+    {
+        switch ((int) $version) {
+            case 2:
+                $documento['identificacion']['version'] = 2;
+                $documento['emisor'] = $this->getEmisorJsonVigente(false);
+                $documento['receptor'] = isset($documento['sujetoExcluido']) ? $documento['sujetoExcluido'] : $documento['receptor'];
+                $documento['receptor']['tipoDocumento'] = $cliente->tipo_documento ?: $documento['receptor']['tipoDocumento'];
+                $documento['receptor']['numDocumento'] = preg_replace('/[^0-9A-Za-z]/', '', $cliente->num_documento ?: $documento['receptor']['numDocumento']);
+                $documento['receptor']['direccion'] = $this->getDireccionDte($cliente);
+                $documento['resumen']['observaciones'] = !empty($cliente->observaciones_dte) ? $cliente->observaciones_dte : null;
+                unset($documento['sujetoExcluido'], $documento['resumen']['ivaRete1']);
+                return $this->aplicarDatosPagoDte($documento, $cliente);
+            default:
+                return $documento;
+        }
+    }
+
+    /** JSON de contingencia por versión. */
+    private function getContingenciaJsonByVersion($version, array $documento)
+    {
+        switch ((int) $version) {
+            case 4:
+                $documento['identificacion']['version'] = 4;
+                $documento['emisor']['codPuntoVentaMH'] = isset($documento['emisor']['codPuntoVenta'])
+                    ? $documento['emisor']['codPuntoVenta']
+                    : null;
+                unset($documento['emisor']['codPuntoVenta']);
+                return $documento;
+            default:
+                return $documento;
+        }
+    }
+
+    public function generarFactura($cliente, $descripciones, $cantidades, $precios, $tipo, $unidades, $descuento, $no_suj, $exenta, $version = null)
     {
 
         $now = Carbon::now();
@@ -274,13 +466,14 @@ class mhService
         $fecha_emision = $now->format('Y-m-d');
         $hora_emision = $now->format('H:i:s');
         $tipoDte = "01";
+        $version = $this->getDteVersion($tipoDte, $version);
         $secuencia = $this->generarSecuencia(factura::secuencia(1));
 
         $numero_control = 'DTE-' . $tipoDte . '-' . $this->dte['numero_establecimiento'] . '-' . $secuencia;
         $codigo_generacion = strtoupper(Uuid::uuid4()->toString());
 
         $identificacion = [
-            'version' => (int) $this->dte['version'],
+            'version' => $version,
             'ambiente' => $this->dte['ambiente'],
             'tipoDte' => $tipoDte,
             'numeroControl' => $numero_control,
@@ -515,11 +708,19 @@ class mhService
             "apendice"=> count($apendice) > 0 ? $apendice : null
         ];
 
+        $factura = $this->getConsumidorFinalJsonByVersion($version, $factura, $cliente);
+
         $jsonString = json_encode($factura);
-        $mh_factura = factura::create(["cliente_id" => $cliente->id, "estado" => estadoFactura::CREADA, "numero_control" => $numero_control, "codigo_generacion" => $codigo_generacion, "json" => $jsonString]);
+        $mh_factura = factura::create(["cliente_id" => $cliente->id, "estado" => estadoFactura::CREADA, "numero_control" => $numero_control, "codigo_generacion" => $codigo_generacion, "json" => $jsonString, "tipo_dte" => 1, "version_dte" => $version]);
+        if ($this->detenerAntesDeFirmarSiEsPrueba($mh_factura, $factura)) {
+            return $mh_factura;
+        }
         Log::error('inciando enviar json');
         $jsonResponse = $this->enviarJson($factura, (int) $secuencia);
         Log::error('finalizando enviar json');
+        if (isset($jsonResponse['dry_run']) && $jsonResponse['dry_run']) {
+            return $mh_factura;
+        }
         if ($jsonResponse) {
             $mh_factura->estado = estadoFactura::CERTIFICADA;
             // Guardar respuesta del MH pero mantener JSON original para PDF
@@ -607,7 +808,7 @@ class mhService
         }
     }
 
-    public function generarFacturaCustom($cliente, $descripciones, $cantidades, $precios, $tipo, $unidades, $descuento, $no_suj, $exenta, $tipoDte, $retieneRenta,$domiciliado)
+    public function generarFacturaCustom($cliente, $descripciones, $cantidades, $precios, $tipo, $unidades, $descuento, $no_suj, $exenta, $tipoDte, $retieneRenta,$domiciliado, $version = null)
     {
         Log::info('=== INICIO generarFacturaCustom ===');
         Log::info('TipoDte: ' . $tipoDte);
@@ -627,8 +828,7 @@ class mhService
         $numero_control = 'DTE-' . $tipoDte . '-' . $this->dte['numero_establecimiento'] . '-' . $secuencia;
         $codigo_generacion = strtoupper(Uuid::uuid4()->toString());
 
-        // Version 3 para credito fiscal, version 1 para otros tipos
-        $version = ($tipoDte == '03') ? 3 : (int) $this->dte['version'];
+        $version = $this->getDteVersion($tipoDte, $version);
 
         $identificacion = [
             'version' => $version,
@@ -1032,6 +1232,14 @@ class mhService
             ];
         }
 
+        if ($tipoDte == '03') {
+            $factura = $this->getCreditoFiscalJsonByVersion($version, $factura, $cliente);
+        } elseif ($tipoDte == '14') {
+            $factura = $this->getSujetoExcluidoJsonByVersion($version, $factura, $cliente);
+        } elseif ($tipoDte == '01') {
+            $factura = $this->getConsumidorFinalJsonByVersion($version, $factura, $cliente);
+        }
+
         Log::info('Factura construida. Items en cuerpoDocumento: ' . count($cuerpo));
         Log::info('JSON Factura completa: ' . json_encode($factura, JSON_PRETTY_PRINT));
         
@@ -1042,12 +1250,21 @@ class mhService
             "numero_control" => $numero_control,
             "codigo_generacion" => $codigo_generacion,
             "json" => $jsonString,
-            "tipo_dte" => (int)$tipoDte
+            "tipo_dte" => (int) $tipoDte,
+            "version_dte" => $version
         ]);
+
+        if ($this->detenerAntesDeFirmarSiEsPrueba($mh_factura, $factura)) {
+            return $mh_factura;
+        }
 
         Log::info('Iniciando enviar json custom - Tipo DTE: ' . $tipoDte);
         $jsonResponse = $this->enviarJson($factura, (int) $secuencia);
         Log::info('Finalizando enviar json custom');
+
+        if (isset($jsonResponse['dry_run']) && $jsonResponse['dry_run']) {
+            return $mh_factura;
+        }
 
         if ($jsonResponse) {
             $mh_factura->estado = estadoFactura::CERTIFICADA;
@@ -1074,6 +1291,9 @@ class mhService
         Log::error('reenvio json');
        
         $jsonResponse = $this->enviarJson(json_decode($mh_factura->json, true), $factura_id);
+        if (isset($jsonResponse['dry_run']) && $jsonResponse['dry_run']) {
+            return $mh_factura;
+        }
         if ($jsonResponse) {
             Log::error('reenvio exitoso');
             $mh_factura->estado = estadoFactura::CERTIFICADA;
@@ -1095,7 +1315,25 @@ class mhService
         return $mh_factura;
     }
 
-    public function anularFactura($factura_id, $motivo = 'Error en el monto facturado', $responsable = null)
+    /** JSON de invalidación por versión. */
+    private function getAnulacionJsonByVersion($version, array $documento)
+    {
+        switch ((int) $version) {
+            case 3:
+                $documento['identificacion']['version'] = 3;
+                $documento['identificacion']['fecEmi'] = $documento['identificacion']['fecAnula'];
+                $documento['identificacion']['horEmi'] = $documento['identificacion']['horAnula'];
+                $documento['identificacion']['fusion'] = null;
+                unset($documento['identificacion']['fecAnula'], $documento['identificacion']['horAnula']);
+                unset($documento['emisor']['tipoEstablecimiento'], $documento['emisor']['nomEstablecimiento']);
+                unset($documento['documento']['montoIva']);
+                return $documento;
+            default:
+                return $documento;
+        }
+    }
+
+    public function anularFactura($factura_id, $motivo = 'Error en el monto facturado', $responsable = null, $version = null)
     {
         Log::info('Iniciando anulación de factura ID: ' . $factura_id);
         $factura = factura::findOrFail($factura_id);
@@ -1175,11 +1413,19 @@ class mhService
             ]
         ];
 
+        $version = $version !== null ? (int) $version : (int) $this->dte['version_anulacion'];
+        $dteAnulacion = $this->getAnulacionJsonByVersion($version, $dteAnulacion);
+
         // Guardar JSON de anulación para debug
         $jsonString = json_encode($dteAnulacion, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
         $rutaJson = storage_path('signed_dtes/anulacion-' . $now->format('YmdHis') . '.json');
         file_put_contents($rutaJson, $jsonString);
         Log::info('JSON de anulación guardado en: ' . $rutaJson);
+
+        if ($this->esModoPrueba()) {
+            Log::info('MH_DRY_RUN activo: anulación generada sin firmar ni enviar.', ['factura_id' => $factura->id, 'ruta' => $rutaJson]);
+            return false;
+        }
 
         // Firmar documento de anulación
         Log::info('Firmando documento de anulación');
@@ -1190,7 +1436,7 @@ class mhService
         $wrapper = [
             'ambiente' => $this->dte['ambiente'],
             'idEnvio' => 1,
-            'version' => 2,
+            'version' => $version,
             'documento' => $jwt
         ];
 
@@ -1216,6 +1462,7 @@ class mhService
             if (isset($result['estado']) && $result['estado'] === 'PROCESADO') {
                 $factura->estado = estadoFactura::ANULADA;
                 $factura->respuesta_anulacion = json_encode($result);
+                $factura->version_anulacion = $version;
                 $factura->save();
                 Log::info('Factura anulada exitosamente. ID: ' . $factura->id);
                 return true;
@@ -1237,7 +1484,7 @@ class mhService
         }
     }
 
-    public function contingencia($ids, $motivo,$fInicio,$fFin,$hInicio,$hFin)
+    public function contingencia($ids, $motivo,$fInicio,$fFin,$hInicio,$hFin, $version = null)
     {
         Log::info('Iniciando proceso de contingencia para facturas: ' . implode(', ', $ids));
     {
@@ -1288,10 +1535,17 @@ class mhService
             'motivo' => $motivoDte,
             'detalleDTE' => $detalleDTE
         ];
+        $version = $version !== null ? (int) $version : (int) $this->dte['version_contingencia'];
+        $dteContingencia = $this->getContingenciaJsonByVersion($version, $dteContingencia);
         $jsonString = json_encode($dteContingencia, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
         $rutaJson = storage_path('signed_dtes/contingencia-' . $now->format('YmdHis') . '.json');
         file_put_contents($rutaJson, $jsonString);
         Log::info('JSON de contingencia guardado en: ' . $rutaJson);
+
+        if ($this->esModoPrueba()) {
+            Log::info('MH_DRY_RUN activo: contingencia generada sin firmar ni enviar.', ['ruta' => $rutaJson]);
+            return true;
+        }
 
         // Firmar documento de contingencia
         Log::info('Firmando documento de contingencia');
@@ -1302,7 +1556,7 @@ class mhService
         $wrapper = [
             'ambiente' => $this->dte['ambiente'],
             'idEnvio' => 1,
-            'version' => 2,
+            'version' => $version,
             'documento' => $jwt
         ];
 
@@ -1348,4 +1602,4 @@ class mhService
         Log::info('Contingencia procesada exitosamente para todas las facturas.');
         return true;
     }    
-}  
+}

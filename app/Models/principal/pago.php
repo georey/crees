@@ -9,7 +9,7 @@ class pago extends Model
     public $table = "pagos";
     protected $dates = ['created_at', 'updated_at', 'fecha'];
     public $fillable = [
-        "capital", "interes", "mora", "multa", "prestamo_id", "saldo", "fecha", "cobrador_id", "pago_sucursal", "sucursal_id", "capital_pendiente", "interes_pendiente", "interes_mora_pendiente", "multa_pendiente"
+        "capital", "interes", "mora", "multa", "prestamo_id", "saldo", "fecha", "condicion_operacion", "codigo_forma_pago", "referencia_pago", "plazo_pago", "periodo_pago", "cobrador_id", "pago_sucursal", "sucursal_id", "capital_pendiente", "interes_pendiente", "interes_mora_pendiente", "multa_pendiente"
     ];
     protected $casts = [];
     public static $rules = [];

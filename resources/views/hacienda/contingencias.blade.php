@@ -62,10 +62,10 @@ Contingencias Hacienda
                 </table>
                 <div class="form-group" style="display: flex; align-items: center; gap: 10px;">
                     <input type="text" name="motivo" class="form-control" placeholder="Motivo" style="max-width: 300px; display: inline-block;">
-                     <input type="text" name="fInicio" class="form-control" placeholder="Fecha Inicio" style="max-width: 300px; display: inline-block;">
-                      <input type="text" name="fFin" class="form-control" placeholder="Fecha Fin" style="max-width: 300px; display: inline-block;">
-                       <input type="text" name="hInicio" class="form-control" placeholder="Hora Inicio" style="max-width: 300px; display: inline-block;">
-                        <input type="text" name="hFin" class="form-control" placeholder="Hora Fin" style="max-width: 300px; display: inline-block;">
+                      <input type="date" name="fInicio" class="form-control" aria-label="Fecha de inicio" required style="max-width: 300px; display: inline-block;">
+                       <input type="date" name="fFin" class="form-control" aria-label="Fecha de fin" required style="max-width: 300px; display: inline-block;">
+                       <input type="text" name="hInicio" class="form-control" placeholder="Hora inicio (HH:MM)" aria-label="Hora de inicio" required maxlength="5" data-inputmask='"mask": "99:99"' data-mask style="max-width: 300px; display: inline-block;">
+                        <input type="text" name="hFin" class="form-control" placeholder="Hora fin (HH:MM)" aria-label="Hora de fin" required maxlength="5" data-inputmask='"mask": "99:99"' data-mask style="max-width: 300px; display: inline-block;">
                     <button type="submit" class="btn btn-success">Crear Contingencia</button>
                 </div>
             </div>

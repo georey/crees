@@ -19,8 +19,11 @@ function Calculadora() {
 			fecha = $("#prestamo_id option:selected").attr('data-fecha');
 			correo = $("#prestamo_id option:selected").attr('data-correo');
 			departamentoStr = $("#prestamo_id option:selected").attr('data-departamento');
+			distrito = $("#prestamo_id option:selected").attr('data-distrito');
 			cliente = $("#prestamo_id option:selected").attr('data-cliente');
-			self.calculateMissingData(cliente,departamentoStr,correo)
+			diasHastaVencimiento = parseInt($("#prestamo_id option:selected").attr('data-dias-hasta-vencimiento'), 10);
+			self.calculateMissingData(cliente,departamentoStr,correo,distrito)
+			self.establecerPlazoCredito(diasHastaVencimiento);
 			
 			cuotaTotal = parseFloat(cuota) + parseFloat(multa) + parseFloat(mora) + parseFloat(capital_pendiente)  + parseFloat(interes) + parseFloat(mora_pendiente)
 parseFloat(multa_pendiente);
@@ -40,7 +43,19 @@ parseFloat(multa_pendiente);
 		});
 	}
 
-	self.calculateMissingData =(cliente,departamentoStr,correo)=>{
+	self.establecerPlazoCredito = (diasHastaVencimiento) => {
+		if (diasHastaVencimiento > 0) {
+			$('#condicion_operacion').val('2').trigger('change.select2');
+			$('#plazo_pago').val('01').trigger('change.select2');
+			$('#periodo_pago').val(diasHastaVencimiento);
+			return;
+		}
+
+		$('#plazo_pago').val('').trigger('change.select2');
+		$('#periodo_pago').val('');
+	}
+
+	self.calculateMissingData =(cliente,departamentoStr,correo,distrito)=>{
 		
 		var missingData = $("#missing-data")
 var mensaje = "";
@@ -55,9 +70,13 @@ if (isNaN(departamento) || departamento <= 0) {
     mensaje += "<p>FALTA EL DOMICILIO</p>";
 }
 
+if (!distrito || parseInt(distrito, 10) <= 0) {
+    mensaje += "<p>FALTA EL DISTRITO</p>";
+}
+
    
 if (mensaje !== "") {
-    mensaje += `<p><a href="http://localhost/creditos/public/clientes/${cliente}/edit">Completar información</a></p>`;
+    mensaje += `<p><a href="${url}clientes/${cliente}/edit">Completar información</a></p>`;
     
  
     missingData.html(mensaje).removeClass("hidden");
@@ -126,6 +145,13 @@ if (mensaje !== "") {
 
     self.initSubmitForm = () =>{
     	$("form").submit(function(e){
+			var distrito = $("#prestamo_id option:selected").attr('data-distrito');
+			if (!distrito || parseInt(distrito, 10) <= 0) {
+				e.preventDefault();
+				alert("Debe registrar el distrito del cliente antes de guardar un pago.");
+				return false;
+			}
+
 			if ($('#chk_dispensa_multa').is(':checked')) {
 				var r = confirm("Esta seguro que desea generar un pago directo a capital?");
 				if (!r) {

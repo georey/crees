@@ -35,6 +35,7 @@ Route::group(['middleware' => 'auth'], function() {
 	Route::get('clientes/ficha/{id}', 'principal\clienteController@pdfFicha');
 	Route::get('clientes/getMunicipios', 'principal\clienteController@getMunicipios');
 	Route::get('clientes/getMHMunicipios', 'principal\clienteController@getMHMunicipios');
+	Route::get('clientes/getMHDistritos', 'principal\clienteController@getMHDistritos');
 	Route::get('clientes/datatable', 'principal\clienteController@getDataTable');
 	Route::post('clientes/negocioSave', 'principal\clienteController@negocioSave');
 	Route::get('clientes/negocioDelete/{id}', 'principal\clienteController@negocioDelete');

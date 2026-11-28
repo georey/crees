@@ -9,7 +9,7 @@ class factura extends Model
     public $table = "mh_factura";
     protected $dates = ['created_at', 'updated_at'];
     public $fillable = [
-        "cliente_id", "estado", "numero_control", "codigo_generacion", "json","sello_recepcion","respuesta_mh","respuesta_anulacion","tipo_dte"
+        "cliente_id", "estado", "numero_control", "codigo_generacion", "json","sello_recepcion","respuesta_mh","respuesta_anulacion","tipo_dte", "version_dte", "version_anulacion"
     ];
     protected $casts = [];
     public static $rules = [];
@@ -29,7 +29,7 @@ class factura extends Model
     {
         $anio = date('Y');
         $count = DB::table('mh_factura')
-            ->where('tipo_dte', $tipoDte)
+            ->where('tipo_dte', (int) $tipoDte)
             ->whereYear('created_at', '=', $anio)
             ->count();
         return $count + 1;
@@ -70,6 +70,26 @@ class factura extends Model
 
     public function getJsonDecode(){
         return json_decode($this->json);
+    }
+
+    /**
+     * El tipo de DTE se conserva dentro del JSON firmado; no existe como
+     * columna en mh_factura. Se expone como atributo para mantener la
+     * compatibilidad con los consumidores actuales del modelo.
+     */
+    public function getTipoDteAttribute()
+    {
+        if (array_key_exists('tipo_dte', $this->attributes) && $this->attributes['tipo_dte'] !== null) {
+            return str_pad((string) $this->attributes['tipo_dte'], 2, '0', STR_PAD_LEFT);
+        }
+
+        $data = $this->getJsonDecode();
+
+        if (!isset($data->identificacion->tipoDte)) {
+            return null;
+        }
+
+        return str_pad((string) $data->identificacion->tipoDte, 2, '0', STR_PAD_LEFT);
     }
 
     public function getDestinatario(){       

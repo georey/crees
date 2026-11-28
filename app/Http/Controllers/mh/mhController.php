@@ -23,6 +23,7 @@ use App\Models\principal\cliente;
 use App\Models\catalogos\mh_actividad_economica;
 use App\Models\catalogos\mh_departamento;
 use App\Models\catalogos\mh_municipio;
+use App\Models\catalogos\mh_distrito;
 use Yajra\Datatables\Datatables;
 use ZipArchive;
 use Excel;
@@ -51,6 +52,7 @@ class mhController extends Controller
         $data['actividades_economicas'] = mh_actividad_economica::all();
         $data['departamentos'] = mh_departamento::all();
         $data['municipios'] = mh_municipio::all();
+        $data['distritos'] = mh_distrito::all();
 
         return view('hacienda.index')->with($data);
     }
@@ -103,6 +105,14 @@ class mhController extends Controller
             $mh_factura = $this->mhService->generarFactura($cliente,$cleared_descripciones,$cleared_cantidades,$cleared_precios,$cleared_tipo,$cleared_unidades,$cleared_descuento,$cleared_no_suj,$cleared_exenta);
         } else {
             // Para crédito fiscal (03) y sujeto excluido (14), crear objeto con datos del formulario
+            $telefono = trim((string) $request->input('telefono', ''));
+            $digitosTelefono = preg_replace('/\D/', '', $telefono);
+            if ($digitosTelefono !== '' && strlen($digitosTelefono) !== 8) {
+                return redirect()->back()
+                    ->withInput()
+                    ->with('error', 'El teléfono del receptor debe contener los 8 dígitos, con formato 9999-9999.');
+            }
+
             \Log::info('=== DATOS RECIBIDOS DEL FORMULARIO ===');
             \Log::info('Nombre: ' . $request->input('nombre'));
             \Log::info('Apellido: ' . $request->input('apellido'));
@@ -119,14 +129,23 @@ class mhController extends Controller
             $cliente->nombre = $request->input('nombre');
             $cliente->apellido = $request->input('apellido');
             $cliente->nit = $request->input('nit');
+            $cliente->tipo_documento = $request->input('tipo_documento');
+            $cliente->num_documento = $request->input('num_documento');
             $cliente->nrc = $request->input('nrc');
             $cliente->correo = $request->input('correo');
-            $cliente->telefono = $request->input('telefono');
+            $cliente->telefono = $telefono;
             $actividad = $request->input('actividad_economica');
             $cliente->cod_actividad_economica = ($actividad === null || $actividad === '') ? null : $actividad;
             $cliente->departamento_codigo = $request->input('departamento');
             $cliente->municipio_codigo = $request->input('municipio');
+            $cliente->distrito_codigo = $request->input('distrito');
             $cliente->direccion = $request->input('complemento');
+            $cliente->observaciones_dte = $request->input('observaciones');
+            $cliente->condicion_operacion = $request->input('condicion_operacion');
+            $cliente->codigo_forma_pago = $request->input('codigo_forma_pago');
+            $cliente->referencia_pago = $request->input('referencia_pago');
+            $cliente->plazo_pago = $request->input('plazo_pago');
+            $cliente->periodo_pago = $request->input('periodo_pago');
             $cliente->id = null;
             
             $mh_factura = $this->mhService->generarFacturaCustom($cliente,$descripciones,$cantidades,$precios,$tipo,$unidades,$descuento,$no_suj,$exenta,$tipoDte,$retiene_renta,$domiciliado);
@@ -229,14 +248,14 @@ class mhController extends Controller
         })
         ->addColumn('tipo_dte_nombre', function ($row) {
             switch ($row->tipo_dte) {
-                case 1:
+                case '01':
                     return 'Factura';
-                case 3:
+                case '03':
                     return 'Crédito Fiscal';
-                case 14:
+                case '14':
                     return 'Sujeto Excluido';
                 default:
-                    return 'Tipo ' . $tipoDte;
+                    return $row->tipo_dte ? 'Tipo ' . $row->tipo_dte : 'Tipo desconocido';
             }
         })
         ->addColumn('estado_nombre', function ($row) {
@@ -401,7 +420,12 @@ class mhController extends Controller
         $tipo_descarga = $request->input('btn_submit');
         $inicio = \DateTime::createFromFormat('d-m-Y H:i:s', $fecha_inicio . ' 00:00:00');
         $fin = \DateTime::createFromFormat('d-m-Y H:i:s', $fecha_fin  . ' 23:59:59');
-        $facturas = factura::where('tipo_dte', 1)->whereBetween('created_at', [$inicio, $fin])->whereIn('estado',[4,5,6])->whereNotNull('sello_recepcion')->orderBy('numero_control', 'asc')  ->get();
+        $facturas = factura::where('tipo_dte', 1)
+            ->whereBetween('created_at', [$inicio, $fin])
+            ->whereIn('estado', [4, 5, 6])
+            ->whereNotNull('sello_recepcion')
+            ->orderBy('numero_control', 'asc')
+            ->get();
 
         if ($facturas->isEmpty()) {
             return back()->with('error', 'No hay facturas en el rango seleccionado.');

@@ -16,7 +16,7 @@ class cliente extends Model
     protected $primaryKey = 'id';
 
     public $fillable = [
-        "dui","nrc", "codigo", "nombre", "apellido", "direccion","municipio_id","departamento_id", "telefono", "zona_id", "profesion_id", "estado_id", "sexo", "estado_civil_id", "fecha_nacimiento", "conyuge", "observaciones", "conyuge_telefono","correo"
+        "dui", "nit", "nrc", "tipo_documento", "num_documento", "codigo", "nombre", "apellido", "direccion", "municipio_id", "departamento_id", "distrito_id", "telefono", "zona_id", "profesion_id", "estado_id", "sexo", "estado_civil_id", "fecha_nacimiento", "conyuge", "observaciones", "conyuge_telefono", "correo"
     ];
 
     protected $casts = [
@@ -57,9 +57,14 @@ class cliente extends Model
         return $this->belongsTo('App\Models\catalogos\mh_municipio', 'municipio_id');
     }
 
-        public function departamento()
+    public function departamento()
     {
         return $this->belongsTo('App\Models\catalogos\mh_departamento', 'departamento_id');
+    }
+
+    public function distrito()
+    {
+        return $this->belongsTo('App\\Models\\catalogos\\mh_distrito', 'distrito_id');
     }
 
     public static function ListaClientes() {
