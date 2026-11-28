@@ -114,14 +114,15 @@
 										'value' => null,
 										'options' => $cobradores,
 										'option_value' => array('nombre'),
-										'validations' => array(['type' => 'required'])
+										'validations' => array(['type' => 'required']),
+										'attributes' => array('required' => 'required')
 										))
 		</div>
 		<div class="form-group col-md-4">
 			<label for="condicion_operacion">Condición de operación DTE</label>
 			<select id="condicion_operacion" name="condicion_operacion" class="form-control select2">
-				<option value="1" selected>Contado</option>
-				<option value="2">Crédito</option>
+				<option value="1">Contado</option>
+				<option value="2" selected>Crédito</option>
 				<option value="3">Otro</option>
 			</select>
 		</div>

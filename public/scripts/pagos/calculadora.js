@@ -43,16 +43,53 @@ parseFloat(multa_pendiente);
 		});
 	}
 
-	self.establecerPlazoCredito = (diasHastaVencimiento) => {
-		if (diasHastaVencimiento > 0) {
-			$('#condicion_operacion').val('2').trigger('change.select2');
-			$('#plazo_pago').val('01').trigger('change.select2');
-			$('#periodo_pago').val(diasHastaVencimiento);
+	self.diasHastaVencimiento = 0;
+
+	self.actualizarCamposPagoDte = (establecerPlazoPorDefecto) => {
+		var esCredito = $('#condicion_operacion').val() === '2';
+		var plazoPago = $('#plazo_pago');
+		var periodoPago = $('#periodo_pago');
+
+		if (!esCredito) {
+			plazoPago.val('').prop('disabled', true).trigger('change.select2');
+			periodoPago.val('').prop('disabled', true);
 			return;
 		}
 
-		$('#plazo_pago').val('').trigger('change.select2');
-		$('#periodo_pago').val('');
+		plazoPago.prop('disabled', false);
+		if (establecerPlazoPorDefecto && !plazoPago.val()) {
+			plazoPago.val('01').trigger('change.select2');
+		}
+
+		if (!plazoPago.val()) {
+			periodoPago.val('').prop('disabled', true);
+			return;
+		}
+
+		periodoPago.prop('disabled', false);
+		if (!periodoPago.val() && self.diasHastaVencimiento > 0) {
+			periodoPago.val(self.diasHastaVencimiento);
+		}
+	}
+
+	self.establecerPlazoCredito = (diasHastaVencimiento) => {
+		self.diasHastaVencimiento = diasHastaVencimiento > 0 ? diasHastaVencimiento : 0;
+		if (self.diasHastaVencimiento === 0) {
+			$('#periodo_pago').val('');
+		} else if ($('#condicion_operacion').val() === '2' && $('#plazo_pago').val() === '01') {
+			$('#periodo_pago').val(self.diasHastaVencimiento);
+		}
+		self.actualizarCamposPagoDte(false);
+	}
+
+	self.initDatosPagoDte = () => {
+		$('#condicion_operacion').on('change', function() {
+			self.actualizarCamposPagoDte($(this).val() === '2');
+		});
+		$('#plazo_pago').on('change', function() {
+			self.actualizarCamposPagoDte(false);
+		});
+		self.actualizarCamposPagoDte(true);
 	}
 
 	self.calculateMissingData =(cliente,departamentoStr,correo,distrito)=>{
@@ -145,6 +182,14 @@ if (mensaje !== "") {
 
     self.initSubmitForm = () =>{
     	$("form").submit(function(e){
+			var cobrador = $('#cobrador_id').val();
+			if (!cobrador || !/^\d+$/.test(cobrador)) {
+				e.preventDefault();
+				alert("Debe seleccionar un cobrador antes de guardar un pago.");
+				$('#cobrador_id').select2('open');
+				return false;
+			}
+
 			var distrito = $("#prestamo_id option:selected").attr('data-distrito');
 			if (!distrito || parseInt(distrito, 10) <= 0) {
 				e.preventDefault();
@@ -220,5 +265,6 @@ $(document).ready(function () {
     calculadora.initFecha();
     calculadora.initSubmitForm();
     calculadora.initCheckbox();
+	calculadora.initDatosPagoDte();
     $('#select2-cobrador_id-container').attr('tabindex', 0);
 });

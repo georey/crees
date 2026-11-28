@@ -51,6 +51,27 @@ class pagoController extends Controller
     public function store(Request $request)
     {
         $input = array_except($request->all(), ['_method', '_token']);
+        $cobradorId = isset($input['cobrador_id']) ? $input['cobrador_id'] : null;
+        if (!ctype_digit((string) $cobradorId) || !cobrador::find($cobradorId)) {
+            return redirect()->back()->withInput()->with('error', 'Debe seleccionar un cobrador antes de guardar un pago.');
+        }
+
+        $condicionOperacion = isset($input['condicion_operacion']) ? (int) $input['condicion_operacion'] : 2;
+        if (!in_array($condicionOperacion, [1, 2, 3], true)) {
+            return redirect()->back()->withInput()->with('error', 'La condición de operación seleccionada no es válida.');
+        }
+        $input['condicion_operacion'] = $condicionOperacion;
+        if ($condicionOperacion !== 2) {
+            $input['plazo_pago'] = null;
+            $input['periodo_pago'] = null;
+        } else {
+            $plazosValidos = ['01', '02', '03'];
+            $plazoPago = isset($input['plazo_pago']) ? $input['plazo_pago'] : '';
+            $input['plazo_pago'] = in_array($plazoPago, $plazosValidos, true) ? $plazoPago : null;
+            $periodoPago = isset($input['periodo_pago']) ? (int) $input['periodo_pago'] : 0;
+            $input['periodo_pago'] = $input['plazo_pago'] && $periodoPago > 0 ? $periodoPago : null;
+        }
+
         $prestamo = prestamo::findOrFail($input['prestamo_id']);
         if (!$prestamo->cliente || !$prestamo->cliente->distrito_id) {
             return redirect()->back()->withInput()->with('error', 'Debe registrar el distrito del cliente antes de guardar un pago.');
